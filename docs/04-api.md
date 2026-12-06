@@ -13,6 +13,11 @@ Cookie phiên `dnsguard_session`, `HttpOnly`, `SameSite=Lax`. Mọi endpoint tr�
 Request thay đổi trạng thái (POST, PATCH, DELETE) phải kèm header `X-CSRF-Token` lấy
 từ `GET /auth/me`.
 
+Khi chế độ **không cần đăng nhập** đang bật (xem `PUT /settings/auth`), lớp xác thực
+dựng phiên tại chỗ từ tài khoản quản trị đầu tiên thay vì đọc cookie: mọi request đi
+qua như một quản trị viên, và `GET /auth/me` trả thêm `auth_disabled: true`. Lớp CSRF
+**không** tắt theo — token vẫn phải lấy từ `GET /auth/me` và vẫn phải đúng.
+
 ### Định dạng lỗi
 
 Mọi lỗi trả về cùng cấu trúc:
@@ -860,10 +865,41 @@ Nếu bề mặt API lớn thêm đáng kể, sinh code từ OpenAPI là bước
 | `PUT /settings/lifecycle` | Ngưỡng vòng đời (chờ duyệt, hạn xác nhận lại) |
 | `PUT /settings/analysis` | Bật tắt phân tích HTTP, và đặt hoặc gỡ khóa API VirusTotal |
 | `PUT /settings/publish` | Địa chỉ IP mọi domain bị chặn trỏ về trong file hosts |
+| `PUT /settings/auth` | Bật tắt yêu cầu đăng nhập |
 | `POST /settings/lookup/:kind/refresh` | Tải lại bảng tra cứu cục bộ |
 | `GET /stats/resources` | RAM và CPU của chính dịch vụ, gộp theo khoảng |
 | `GET /graph` | Bản đồ quan hệ toàn mạng; bậc đếm quan hệ theo cả hai chiều |
 | `GET /metrics` | Chỉ số Prometheus; bảo vệ bằng bearer token nếu có cấu hình |
+
+### Chế độ không cần đăng nhập
+
+`PUT /settings/auth` nhận một trường duy nhất: `{"disabled": true|false}`. Phản hồi là
+khối `auth` của `GET /settings`:
+
+```json
+{ "disabled": true, "disabled_default": false, "acting_as": "admin" }
+```
+
+`disabled_default` là giá trị `DNSGUARD_AUTH_DISABLED`, dùng khi chưa ai đụng tới công
+tắc; giá trị lưu trong bảng `settings` thắng biến môi trường đó.
+
+`acting_as` là tài khoản mà mọi thao tác được ghi dưới tên khi không ai đăng nhập. Phiên
+dựng tại chỗ đứng tên **tài khoản quản trị thật** có id nhỏ nhất chứ không phải một danh
+tính bịa ra: `decisions.actor_id` là khóa ngoại tới `users(id)`, nên một id không tồn
+tại sẽ làm hỏng chính việc ghi quyết định.
+
+Hai hệ quả phải biết trước khi bật:
+
+- Bất kỳ ai tới được cổng HTTP đều có **toàn quyền quản trị**. Đây là công tắc dành cho
+  mạng nội bộ tin được, không dành cho máy chủ mở ra Internet.
+- Không còn tài khoản quản trị nào đang hoạt động thì chế độ này **đóng cửa** chứ không
+  mở toang: mọi request trả `401`. Bật lên trong tình trạng đó bị từ chối với `422`
+  `validation_failed`.
+
+Tắt lại không cần mật khẩu và không hủy phiên nào: `GET /auth/me` kế tiếp trả `401`, và
+giao diện tự đưa người dùng về trang đăng nhập. Mật khẩu cũ vẫn nguyên trong CSDL suốt
+thời gian chế độ này bật, nên `POST /auth/password` vẫn hoạt động và vẫn đòi mật khẩu
+hiện tại.
 
 ### Khóa API VirusTotal
 

@@ -86,6 +86,11 @@ docker logs dnsguard 2>&1 | grep -m1 password    # hoặc: journalctl -u dnsguar
 
 Mở http://localhost:8080 và đăng nhập bằng tài khoản `admin`.
 
+Không muốn gõ mật khẩu mỗi lần ở mạng nhà: **Cài đặt → Đăng nhập → Không cần đăng
+nhập**. Giao diện mở thẳng vào, mật khẩu vẫn còn nguyên trên máy chủ, và bỏ dấu tích
+là đăng nhập có tác dụng lại ngay. Chỉ bật trong mạng tin được — khi đó bất kỳ ai tới
+được cổng 8080 đều có toàn quyền quản trị.
+
 ---
 
 ## Hai bước trên thiết bị mạng

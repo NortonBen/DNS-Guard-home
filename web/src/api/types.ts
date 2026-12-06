@@ -355,6 +355,11 @@ export interface UnblockRequest {
 export interface Session {
   user: { id: number; username: string; role: UserRole };
   csrf_token: string;
+  /**
+   * Máy chủ đang chạy ở chế độ không cần đăng nhập. Giao diện dùng nó để ẩn nút Đăng
+   * xuất và bỏ qua trang đăng nhập: ở chế độ này không có phiên nào để thoát ra khỏi.
+   */
+  auth_disabled?: boolean;
 }
 
 export interface ChangePasswordResult {
@@ -413,6 +418,15 @@ export interface AnalysisSettings {
   vt_from_env: boolean;
 }
 
+export interface AuthSettings {
+  /** Đang bỏ qua bước đăng nhập. */
+  disabled: boolean;
+  /** Giá trị từ biến môi trường, dùng khi chưa ai đụng tới công tắc. */
+  disabled_default: boolean;
+  /** Tài khoản mà mọi thao tác được ghi dưới tên khi không ai đăng nhập. */
+  acting_as: string;
+}
+
 export interface PublishSettings {
   /** Địa chỉ mọi domain bị chặn trỏ về trong file hosts. */
   sink_address: string;
@@ -423,6 +437,7 @@ export interface PublishSettings {
 export interface Settings {
   protect: { hard: string[]; soft: string[] };
   analysis: AnalysisSettings;
+  auth: AuthSettings;
   publish: PublishSettings;
   lifecycle: {
     staging_days: number;

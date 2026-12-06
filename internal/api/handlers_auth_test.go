@@ -273,3 +273,169 @@ func TestChangePasswordRequiresCSRFToken(t *testing.T) {
 		t.Errorf("thiếu CSRF token = %d, muốn 403", resp.StatusCode)
 	}
 }
+
+// ───────────────────────── Chế độ không cần đăng nhập ─────────────────────────
+
+// openMode bật chế độ không cần đăng nhập thẳng trong CSDL, không đi qua API.
+func (h *harness) openMode(on bool) {
+	h.t.Helper()
+	if err := h.store.SetSetting(context.Background(), store.SettingAuthDisabled, on, "test"); err != nil {
+		h.t.Fatalf("đặt cấu hình đăng nhập: %v", err)
+	}
+}
+
+// meToken đọc CSRF token của chế độ mở từ /auth/me, không gửi cookie nào.
+func (h *harness) meToken() string {
+	h.t.Helper()
+
+	resp, body := h.doAs("", "", http.MethodGet, "/api/v1/auth/me", nil)
+	if resp.StatusCode != http.StatusOK {
+		h.t.Fatalf("GET /auth/me không cookie = %d: %s", resp.StatusCode, body)
+	}
+	var out struct {
+		User struct {
+			Username string `json:"username"`
+			Role     string `json:"role"`
+		} `json:"user"`
+		CSRFToken    string `json:"csrf_token"`
+		AuthDisabled bool   `json:"auth_disabled"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		h.t.Fatalf("giải mã /auth/me: %v", err)
+	}
+	if !out.AuthDisabled {
+		h.t.Error("auth_disabled phải là true để giao diện ẩn được nút Đăng xuất")
+	}
+	if out.User.Role != store.RoleAdmin || out.User.Username != "admin" {
+		h.t.Errorf("phiên mở = %q/%q, muốn admin/admin", out.User.Username, out.User.Role)
+	}
+	if out.CSRFToken == "" {
+		h.t.Fatal("chế độ mở vẫn phải cấp CSRF token")
+	}
+	return out.CSRFToken
+}
+
+// Bật chế độ mở là vào được mọi endpoint mà không có cookie nào.
+func TestAuthDisabledOpensAPIWithoutCookie(t *testing.T) {
+	h := newHarness(t)
+	h.openMode(true)
+
+	for _, path := range []string{"/api/v1/domains", "/api/v1/stats/overview", "/api/v1/settings"} {
+		resp, body := h.doAs("", "", http.MethodGet, path, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET %s = %d, muốn 200: %s", path, resp.StatusCode, body)
+		}
+	}
+
+	h.meToken()
+}
+
+// Tắt mật khẩu không có nghĩa là tắt luôn lớp chống CSRF: một trang web lạ không đọc
+// được token của máy chủ này, nên nó vẫn là thứ chặn request từ nơi khác gửi tới.
+func TestAuthDisabledStillRequiresCSRFToken(t *testing.T) {
+	h := newHarness(t)
+	h.openMode(true)
+	id := h.seedDomain("quang-cao.example.com", store.StatusNew)
+
+	body := map[string]string{"action": "block", "category": "ads", "reason": "thử"}
+
+	resp, payload := h.doAs("", "", http.MethodPost,
+		"/api/v1/domains/"+itoa(id)+"/decision", body)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("thiếu CSRF token = %d, muốn 403: %s", resp.StatusCode, payload)
+	}
+
+	resp, payload = h.doAs("", h.meToken(), http.MethodPost,
+		"/api/v1/domains/"+itoa(id)+"/decision", body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("có CSRF token = %d, muốn 200: %s", resp.StatusCode, payload)
+	}
+}
+
+// Công tắc bật tắt được cả hai chiều, và tắt lại thì cửa đóng ngay lập tức.
+func TestAuthToggleBothWays(t *testing.T) {
+	h := newHarness(t)
+	h.login()
+
+	resp, body := h.do(http.MethodPut, "/api/v1/settings/auth", map[string]bool{"disabled": true})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("bật chế độ mở = %d: %s", resp.StatusCode, body)
+	}
+	var out struct {
+		Disabled bool   `json:"disabled"`
+		ActingAs string `json:"acting_as"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("giải mã phản hồi: %v", err)
+	}
+	if !out.Disabled || out.ActingAs != "admin" {
+		t.Errorf("phản hồi = %+v, muốn disabled=true acting_as=admin", out)
+	}
+
+	if resp, body := h.doAs("", "", http.MethodGet, "/api/v1/domains", nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("sau khi bật, GET không cookie = %d: %s", resp.StatusCode, body)
+	}
+
+	// Tắt lại từ chính phiên mở: không có cookie, chỉ có CSRF token của chế độ mở.
+	resp, body = h.doAs("", h.meToken(), http.MethodPut, "/api/v1/settings/auth",
+		map[string]bool{"disabled": false})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("tắt chế độ mở = %d: %s", resp.StatusCode, body)
+	}
+
+	if resp, _ := h.doAs("", "", http.MethodGet, "/api/v1/domains", nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("sau khi tắt, GET không cookie = %d, muốn 401", resp.StatusCode)
+	}
+}
+
+// Không còn tài khoản quản trị nào thì chế độ mở phải đóng cửa, không mở toang: một
+// phiên không có user_id sẽ làm hỏng mọi thao tác có ghi nhật ký.
+func TestAuthDisabledWithoutAdminStaysClosed(t *testing.T) {
+	h := newHarness(t)
+	h.openMode(true)
+
+	if _, err := h.store.Writer().Exec(`UPDATE users SET active = 0`); err != nil {
+		t.Fatalf("vô hiệu hóa tài khoản: %v", err)
+	}
+
+	resp, _ := h.doAs("", "", http.MethodGet, "/api/v1/domains", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET không cookie = %d, muốn 401 khi không có tài khoản quản trị", resp.StatusCode)
+	}
+}
+
+// Đổi mật khẩu vẫn chạy ở chế độ mở: không có cookie nào để giữ lại, nhưng mật khẩu
+// hiện tại vẫn phải đúng.
+func TestChangePasswordWorksInOpenMode(t *testing.T) {
+	h := newHarness(t)
+	h.openMode(true)
+	csrf := h.meToken()
+
+	resp, body := h.doAs("", csrf, http.MethodPost, "/api/v1/auth/password",
+		map[string]string{"current_password": "sai-bét", "new_password": "mật-khẩu-mới-dài-hơn"})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("mật khẩu hiện tại sai = %d, muốn 400: %s", resp.StatusCode, body)
+	}
+
+	resp, body = h.doAs("", csrf, http.MethodPost, "/api/v1/auth/password",
+		map[string]string{"current_password": "mật-khẩu-thử", "new_password": "mật-khẩu-mới-dài-hơn"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("đổi mật khẩu = %d, muốn 200: %s", resp.StatusCode, body)
+	}
+}
+
+// Token CSRF của chế độ mở phải sống qua lần khởi động lại: tab đang mở giữ token cũ
+// trong bộ nhớ, nên token mới sau mỗi lần restart sẽ làm mọi thao tác trả 403 cho tới
+// khi người dùng tải lại trang.
+func TestOpenModeCSRFSurvivesRestart(t *testing.T) {
+	h := newHarness(t)
+	h.openMode(true)
+
+	first := h.meToken()
+
+	// Một Server mới trên cùng CSDL là đúng những gì xảy ra sau một lần khởi động lại.
+	restarted := New(Options{Store: h.store, Log: h.srv.log})
+	if got := restarted.openCSRFToken(context.Background()); got != first {
+		t.Errorf("token sau khi khởi động lại = %q, muốn giữ nguyên %q", got, first)
+	}
+}

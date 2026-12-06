@@ -78,6 +78,27 @@ func (s *Store) UserByID(ctx context.Context, id int64) (User, string, error) {
 	return u, hash, nil
 }
 
+// FirstAdmin trả về tài khoản quản trị còn hoạt động có id nhỏ nhất.
+//
+// Dùng cho chế độ không cần đăng nhập: request không mang danh tính nào, nhưng mọi
+// thao tác vẫn phải ghi được vào nhật ký dưới một tài khoản thật — cột actor_id của
+// bảng decisions là khóa ngoại tới users(id), nên một id bịa ra sẽ làm hỏng chính
+// việc ghi quyết định.
+func (s *Store) FirstAdmin(ctx context.Context) (User, error) {
+	var u User
+	err := s.r.QueryRowContext(ctx,
+		`SELECT id, username, role, active, last_login_at FROM users
+		 WHERE role = ? AND active = 1 ORDER BY id LIMIT 1`, RoleAdmin).
+		Scan(&u.ID, &u.Username, &u.Role, &u.Active, &u.LastLoginAt)
+	if err == sql.ErrNoRows {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("lookup first admin: %w", err)
+	}
+	return u, nil
+}
+
 // CountUsers đếm số tài khoản, dùng để quyết định có cần tạo admin đầu tiên không.
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
 	var n int

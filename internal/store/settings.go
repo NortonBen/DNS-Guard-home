@@ -52,6 +52,24 @@ const (
 	SettingAIModel     = "ai.model"
 	SettingAIAPIKey    = "ai.api_key"
 	SettingAIBatchSize = "ai.batch_size"
+
+	// SettingAuthDisabled tắt yêu cầu đăng nhập. Bật lên thì mọi request vào giao
+	// diện và API được coi là của quản trị viên.
+	//
+	// Nằm ở đây chứ không chỉ ở biến môi trường vì đó là lựa chọn vận hành người dùng
+	// đổi ý thường xuyên — mở cho cả nhà dùng hôm nay, đóng lại khi mạng có khách — và
+	// phải khởi động lại dịch vụ chỉ để bật tắt nó là cái giá vô lý.
+	SettingAuthDisabled = "auth.disabled"
+	// SettingOpenCSRF giữ CSRF token của chế độ không cần đăng nhập.
+	//
+	// Nằm trong CSDL chứ không chỉ trong bộ nhớ tiến trình để nó sống qua lần khởi
+	// động lại: một tab đang mở giữ token trong bộ nhớ, nên token mới sau mỗi lần
+	// restart sẽ làm mọi thao tác trên tab đó trả 403 cho tới khi tải lại trang.
+	//
+	// Nó không phải bí mật: ở chế độ này mọi máy trong mạng đều đọc được nó từ
+	// GET /auth/me. Việc nó làm là chặn một trang web lạ — trang đó không đọc được
+	// phản hồi của máy chủ này nên không lấy được token.
+	SettingOpenCSRF = "auth.open_csrf"
 )
 
 // GetSetting đọc một giá trị cấu hình vào dest. Trả về false nếu chưa được đặt.

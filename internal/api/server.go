@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -48,6 +49,16 @@ type Server struct {
 	classifier *ai.Classifier
 
 	logins *loginLimiter
+
+	// openCSRF là CSRF token dùng cho chế độ không cần đăng nhập, nạp từ bảng
+	// settings ở lần dùng đầu tiên; openMu bảo vệ nó.
+	//
+	// Không có phiên trong CSDL để gắn token vào, nhưng lớp chống CSRF vẫn phải có
+	// token thật: một trang web lạ không đọc được phản hồi của máy chủ này (không có
+	// CORS) nên không lấy được token, và đó đúng là thứ cần chặn khi API đã không
+	// còn mật khẩu nào bảo vệ.
+	openMu   sync.Mutex
+	openCSRF string
 }
 
 // Options là các phụ thuộc dựng Server.
@@ -175,6 +186,7 @@ func (s *Server) Handler() http.Handler {
 				r.Put("/settings/protect", s.handleUpdateProtect)
 				r.Put("/settings/lifecycle", s.handleUpdateLifecycle)
 				r.Put("/settings/analysis", s.handleUpdateAnalysis)
+				r.Put("/settings/auth", s.handleUpdateAuthSettings)
 				r.Put("/settings/publish", s.handleUpdatePublish)
 				r.Post("/settings/lookup/{kind}/refresh", s.handleRefreshLookup)
 

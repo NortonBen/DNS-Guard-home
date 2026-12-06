@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from '@tanstack/react-router';
 
 import { ApiError } from '@/api/client';
 import { useChangePassword, useSession } from '@/api/hooks';
@@ -28,6 +29,19 @@ export function AccountScreen() {
           <dt className="text-slate-500 dark:text-slate-400">Vai trò</dt>
           <dd>{session.data.user.role === 'admin' ? 'Quản trị' : 'Chỉ đọc'}</dd>
         </dl>
+
+        {/* Ở chế độ không cần đăng nhập, mọi người trong mạng đang dùng chung quyền
+            của tài khoản này. Nói ra để không ai tưởng mình đang có một phiên riêng. */}
+        {session.data.auth_disabled && (
+          <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            Đang bật chế độ không cần đăng nhập: giao diện dùng quyền của tài khoản này mà
+            không hỏi mật khẩu. Tắt ở{' '}
+            <Link to="/settings" className="underline underline-offset-2">
+              Cài đặt → Đăng nhập
+            </Link>
+            . Đổi mật khẩu bên dưới vẫn cần mật khẩu hiện tại.
+          </p>
+        )}
       </Card>
 
       <PasswordSection />

@@ -60,6 +60,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 			"confirm_ttl_days_default": s.cfg.ConfirmTTLDays,
 		},
 		"analysis": s.analysisSettings(ctx),
+		"auth":     s.authSettings(ctx),
 		"publish": map[string]any{
 			"sink_address": s.publisher.SinkAddress(ctx),
 			"sink_default": s.cfg.PublishSink,
@@ -67,6 +68,73 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		"lookup_tables": tables,
 		"system":        s.systemInfo(),
 	})
+}
+
+// authSettings mô tả công tắc đăng nhập.
+func (s *Server) authSettings(ctx context.Context) map[string]any {
+	disabled := s.authDisabled(ctx)
+
+	actingAs := ""
+	if disabled {
+		if u, err := s.store.FirstAdmin(ctx); err == nil {
+			actingAs = u.Username
+		}
+	}
+
+	return map[string]any{
+		"disabled": disabled,
+		// Giá trị từ biến môi trường, dùng khi chưa ai đụng tới công tắc. Trả ra để
+		// giao diện nói được trạng thái này đến từ đâu.
+		"disabled_default": s.cfg.AuthDisabled,
+		// Tài khoản mà mọi thao tác được ghi dưới tên khi không ai đăng nhập. Nói ra
+		// vì nhật ký quyết định sẽ mang tên đó, không phải "khách".
+		"acting_as": actingAs,
+	}
+}
+
+type authSettingsRequest struct {
+	Disabled *bool `json:"disabled"`
+}
+
+// handleUpdateAuthSettings bật hoặc tắt yêu cầu đăng nhập ngay lúc chạy.
+//
+// Không hủy phiên nào ở cả hai chiều: tắt đăng nhập thì phiên cũ vẫn dùng được, bật
+// lại thì chính các phiên đó là thứ duy nhất còn vào được mà không phải gõ mật khẩu.
+func (s *Server) handleUpdateAuthSettings(w http.ResponseWriter, r *http.Request) {
+	sess, _ := sessionFrom(r.Context())
+	ctx := r.Context()
+
+	var req authSettingsRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, CodeInvalidInput, "Dữ liệu không hợp lệ", nil)
+		return
+	}
+	if req.Disabled == nil {
+		writeError(w, http.StatusBadRequest, CodeInvalidInput, "Thiếu trường disabled", nil)
+		return
+	}
+
+	// Chế độ mở phải đứng tên một tài khoản quản trị thật. Không có tài khoản nào thì
+	// bật lên sẽ khóa cửa chứ không mở: mọi request sẽ rơi vào nhánh 401.
+	if *req.Disabled {
+		if _, err := s.store.FirstAdmin(ctx); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, CodeValidation,
+				"Không có tài khoản quản trị nào để đứng tên các thao tác", nil)
+			return
+		}
+	}
+
+	if err := s.store.SetSetting(ctx, store.SettingAuthDisabled, *req.Disabled, sess.Username); err != nil {
+		fail(w, s.log, err)
+		return
+	}
+
+	// Mức Warn cho cả hai chiều: đây là thay đổi phạm vi truy cập của cả hệ thống,
+	// và người đọc log về sau phải thấy nó mà không cần bật log chi tiết.
+	s.log.Warn("đổi chế độ đăng nhập",
+		"khong_can_dang_nhap", *req.Disabled, "by", sess.Username)
+
+	writeJSON(w, http.StatusOK, s.authSettings(ctx))
 }
 
 // analysisSettings mô tả trạng thái hai nguồn chạm trực tiếp ra ngoài.

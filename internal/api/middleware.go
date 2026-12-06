@@ -27,8 +27,27 @@ func sessionFrom(ctx context.Context) (store.Session, bool) {
 }
 
 // requireAuth từ chối request không có phiên hợp lệ.
+//
+// Khi chế độ không cần đăng nhập đang bật, phiên được dựng tại chỗ từ tài khoản quản
+// trị thay vì đọc cookie. Dựng một phiên thật thay vì rải điều kiện khắp nơi: phân
+// quyền, kiểm tra CSRF và nhãn người thực hiện trong nhật ký chạy nguyên như cũ, nên
+// không có đường nào phía sau cần biết chế độ này tồn tại.
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.authDisabled(r.Context()) {
+			sess, err := s.openSession(r.Context())
+			if err != nil {
+				// Không còn tài khoản quản trị nào để đứng tên. Đòi đăng nhập lại
+				// chứ không mở cửa cho một phiên rỗng — một phiên không có user_id
+				// sẽ làm hỏng mọi thao tác có ghi nhật ký.
+				s.log.Error("chế độ không cần đăng nhập nhưng không tìm được tài khoản quản trị", "err", err)
+				writeError(w, http.StatusUnauthorized, CodeUnauthenticated, "Cần đăng nhập", nil)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey, sess)))
+			return
+		}
+
 		cookie, err := r.Cookie(sessionCookie)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, CodeUnauthenticated, "Cần đăng nhập", nil)

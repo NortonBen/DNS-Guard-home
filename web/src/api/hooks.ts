@@ -22,6 +22,7 @@ import type {
   Page,
   RelationGraph,
   AnalysisSettings,
+  AuthSettings,
   NetworkGraph,
   Session,
   Settings,
@@ -525,6 +526,24 @@ export function useUpdateLifecycle() {
         body,
       }),
     onSuccess: () => client.invalidateQueries({ queryKey: qk.settings() }),
+  });
+}
+
+/**
+ * Bật hoặc tắt yêu cầu đăng nhập.
+ *
+ * Làm mới luôn phiên: bật lại đăng nhập thì `GET /auth/me` kế tiếp trả 401 và lớp
+ * client tự đưa người dùng về trang đăng nhập, không cần màn Cài đặt tự điều hướng.
+ */
+export function useUpdateAuthSettings() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { disabled: boolean }) =>
+      api<AuthSettings>('/settings/auth', { method: 'PUT', body }),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: qk.settings() });
+      client.invalidateQueries({ queryKey: qk.session() });
+    },
   });
 }
 

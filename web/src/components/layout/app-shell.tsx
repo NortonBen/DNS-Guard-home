@@ -91,7 +91,12 @@ export function AppShell() {
     setDrawerOpen(false);
   }, [pathname]);
 
-  if (pathname === '/login') return <Outlet />;
+  if (pathname === '/login') {
+    // Chế độ không cần đăng nhập: trang đăng nhập không còn việc gì để làm, và để nó
+    // mở ra thì người dùng sẽ ngồi gõ mật khẩu cho một bước đã bị tắt.
+    if (session.data?.auth_disabled) return <HomeRedirect />;
+    return <Outlet />;
+  }
 
   if (session.isPending) {
     return (
@@ -117,6 +122,7 @@ export function AppShell() {
       <Sidebar
         role={session.data.user.role}
         username={session.data.user.username}
+        authDisabled={session.data.auth_disabled ?? false}
         pathname={pathname}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
@@ -137,12 +143,14 @@ export function AppShell() {
 interface SidebarProps {
   role: string;
   username: string;
+  /** Máy chủ đang bỏ qua đăng nhập; không có phiên nào để đăng xuất. */
+  authDisabled: boolean;
   pathname: string;
   open: boolean;
   onClose: () => void;
 }
 
-function Sidebar({ role, username, pathname, open, onClose }: SidebarProps) {
+function Sidebar({ role, username, authDisabled, pathname, open, onClose }: SidebarProps) {
   const logout = useLogout();
   const navigate = useNavigate();
   const { dark, toggle } = useTheme();
@@ -231,13 +239,24 @@ function Sidebar({ role, username, pathname, open, onClose }: SidebarProps) {
             {dark ? '☀' : '☾'}
           </Button>
         </div>
-        <Button
-          variant="ghost"
-          className="w-full justify-start"
-          onClick={() => logout.mutate(undefined, { onSuccess: () => navigate({ to: '/login' }) })}
-        >
-          Đăng xuất
-        </Button>
+        {authDisabled ? (
+          // Không vẽ nút Đăng xuất ở chế độ này: bấm vào sẽ không có gì xảy ra, vì
+          // không có phiên nào tồn tại để hủy.
+          <p className="px-2 py-1 text-xs text-slate-500 dark:text-slate-400">
+            Không cần đăng nhập đang bật.{' '}
+            <Link to="/settings" className="underline underline-offset-2">
+              Bật lại
+            </Link>
+          </p>
+        ) : (
+          <Button
+            variant="ghost"
+            className="w-full justify-start"
+            onClick={() => logout.mutate(undefined, { onSuccess: () => navigate({ to: '/login' }) })}
+          >
+            Đăng xuất
+          </Button>
+        )}
       </div>
     </aside>
   );
@@ -253,6 +272,14 @@ function MobileHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
       <Logo className="text-base" />
     </header>
   );
+}
+
+function HomeRedirect() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    navigate({ to: '/' });
+  }, [navigate]);
+  return null;
 }
 
 function LoginRedirect() {

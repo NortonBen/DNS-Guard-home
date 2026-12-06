@@ -75,7 +75,13 @@ type Config struct {
 	// AIHistoryRetainDays là thời gian giữ nhật ký lượt gọi.
 	AIHistoryRetainDays int
 
-	SessionTTL   time.Duration
+	SessionTTL time.Duration
+	// AuthDisabled bỏ hẳn bước đăng nhập: mọi request được coi là quản trị viên.
+	//
+	// Chỉ là giá trị mặc định. Công tắc trên màn Cài đặt ghi vào bảng settings và
+	// thắng biến này — bật tắt việc đăng nhập là thứ người dùng đổi ý thường xuyên,
+	// không phải hạ tầng cố định.
+	AuthDisabled bool
 	AutoMigrate  bool
 	LogLevel     string
 	LogSQL       bool
@@ -127,6 +133,7 @@ func Load() (Config, error) {
 		AIHistoryRetainDays: envInt("DNSGUARD_AI_HISTORY_RETAIN_DAYS", 90),
 
 		SessionTTL:   time.Duration(envInt("DNSGUARD_SESSION_TTL_HOURS", 168)) * time.Hour,
+		AuthDisabled: envBool("DNSGUARD_AUTH_DISABLED", false),
 		AutoMigrate:  envBool("DNSGUARD_AUTO_MIGRATE", true),
 		LogLevel:     env("DNSGUARD_LOG_LEVEL", "info"),
 		LogSQL:       envBool("DNSGUARD_LOG_SQL", false),

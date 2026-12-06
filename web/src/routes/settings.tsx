@@ -5,11 +5,18 @@ import {
   useRefreshLookup,
   useSettings,
   useUpdateAnalysis,
+  useUpdateAuthSettings,
   useUpdateLifecycle,
   useUpdatePublishSettings,
   useUpdateProtectList,
 } from '@/api/hooks';
-import type { AnalysisSettings, LookupTable, PublishSettings, SystemInfo } from '@/api/types';
+import type {
+  AnalysisSettings,
+  AuthSettings,
+  LookupTable,
+  PublishSettings,
+  SystemInfo,
+} from '@/api/types';
 import { Checkbox, Field, Select, TextInput, Textarea } from '@/components/ui/form';
 import { Button, Card, ErrorState, Spinner, cx } from '@/components/ui/primitives';
 import { formatBytes, formatNumber, formatRelative } from '@/lib/format';
@@ -17,9 +24,10 @@ import { formatBytes, formatNumber, formatRelative } from '@/lib/format';
 /**
  * Màn Cài đặt.
  *
- * Bốn nhóm, xếp theo mức độ nguy hiểm giảm dần: danh sách bảo vệ (sai là chặn nhầm
- * thứ quan trọng), vòng đời (sai là chặn quá sớm hoặc dao động), dữ liệu tra cứu
- * (thiếu là mất tín hiệu), và thông tin hệ thống (chỉ đọc).
+ * Xếp theo mức độ nguy hiểm giảm dần: đăng nhập (tắt là trao toàn quyền cho cả
+ * mạng), danh sách bảo vệ (sai là chặn nhầm thứ quan trọng), vòng đời (sai là chặn
+ * quá sớm hoặc dao động), phân tích ngoài và xuất bản, dữ liệu tra cứu (thiếu là mất
+ * tín hiệu), và thông tin hệ thống (chỉ đọc).
  */
 export function SettingsScreen() {
   const settings = useSettings();
@@ -30,6 +38,7 @@ export function SettingsScreen() {
 
   return (
     <div className="space-y-3">
+      <AccessSection auth={settings.data.auth} />
       <ProtectSection hard={settings.data.protect.hard} soft={settings.data.protect.soft} />
       <LifecycleSection lifecycle={settings.data.lifecycle} />
       <AnalysisSection analysis={settings.data.analysis} />
@@ -37,6 +46,74 @@ export function SettingsScreen() {
       <LookupSection tables={settings.data.lookup_tables} />
       <SystemSection system={settings.data.system} />
     </div>
+  );
+}
+
+/**
+ * Công tắc đăng nhập.
+ *
+ * Đứng đầu màn này vì nó là thứ nguy hiểm nhất ở đây: tắt đăng nhập là trao toàn
+ * quyền quản trị cho bất kỳ ai mở được địa chỉ của máy chủ.
+ */
+function AccessSection({ auth }: { auth: AuthSettings }) {
+  const update = useUpdateAuthSettings();
+
+  return (
+    <Card title="Đăng nhập">
+      <div className="max-w-2xl">
+        <label className="flex items-start gap-2.5">
+          <Checkbox
+            checked={auth.disabled}
+            disabled={update.isPending}
+            onChange={(e) => update.mutate({ disabled: e.target.checked })}
+            className="mt-0.5"
+          />
+          <span>
+            <span className="text-sm font-medium">Không cần đăng nhập</span>
+            <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
+              Mở thẳng vào giao diện, không hỏi mật khẩu. Mật khẩu vẫn còn nguyên trên máy
+              chủ — bỏ dấu tích này là đăng nhập có tác dụng trở lại ngay.
+            </span>
+          </span>
+        </label>
+
+        {/* Hệ quả nói trước, không giấu sau một cú bấm: đây là công tắc duy nhất trên
+            giao diện có thể làm mất toàn bộ kiểm soát truy cập. */}
+        {auth.disabled ? (
+          <p className="mt-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800 dark:bg-red-950 dark:text-red-300">
+            <strong className="font-semibold">Đang mở.</strong> Bất kỳ ai tới được địa chỉ
+            này đều có toàn quyền quản trị: chặn, bỏ chặn, xuất bản, xoá nguồn. Chỉ dùng
+            trong mạng bạn tin được, và đừng mở cổng này ra Internet.
+            {auth.acting_as !== '' && (
+              <>
+                {' '}
+                Mọi thao tác vẫn được ghi vào nhật ký dưới tên{' '}
+                <code className="font-mono">{auth.acting_as}</code>.
+              </>
+            )}{' '}
+            Bỏ dấu tích sẽ đưa bạn về trang đăng nhập ngay.
+          </p>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+            Bật lên là bỏ qua trang đăng nhập cho mọi người trong mạng, không chỉ cho máy
+            bạn đang dùng.
+          </p>
+        )}
+
+        {auth.disabled_default && (
+          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+            <code className="font-mono">DNSGUARD_AUTH_DISABLED=true</code> đang đặt trạng
+            thái lúc khởi động; công tắc tại đây ghi vào CSDL và thắng biến đó.
+          </p>
+        )}
+
+        {update.isError && (
+          <div className="mt-2">
+            <ErrorState error={update.error} />
+          </div>
+        )}
+      </div>
+    </Card>
   );
 }
 
